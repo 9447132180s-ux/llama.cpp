@@ -207,7 +207,7 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 				type: SettingsFieldType.CHECKBOX
 			},
 			{
-				defaultValue: COMPACTION.DEFAULT_PROMPT,
+				defaultValue: '',
 				help: 'Optional override for the instruction sent to the model when compacting a conversation.',
 				key: SETTINGS_KEYS.COMPACTION_PROMPT,
 				label: 'Compaction prompt',
@@ -540,7 +540,7 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 				type: SettingsFieldType.CHECKBOX
 			},
 			{
-				defaultValue: false,
+				defaultValue: true,
 				help: 'Summarize an agentic conversation once it reaches the budget below: before a message goes out, between the steps of a run, and when a run ends. A run that overflows the model context is compacted and runs again once.',
 				key: SETTINGS_KEYS.AGENTIC_AUTO_COMPACT,
 				label: 'Compact automatically',

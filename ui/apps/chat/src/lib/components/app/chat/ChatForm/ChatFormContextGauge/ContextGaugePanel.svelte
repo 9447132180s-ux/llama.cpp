@@ -8,6 +8,7 @@
 	import { FoldVertical, Loader2 } from '@lucide/svelte';
 	import { useContextBreakdown } from '#lib/hooks/use-context-breakdown.svelte.ts';
 	import { useContextGauge } from '#lib/hooks/use-context-gauge.svelte.ts';
+	import { agentMode } from '#lib/stores/agent-mode.svelte.ts';
 	import { agenticStore, chatStore, conversationsStore, deviceStore } from '#lib/stores/index.ts';
 	import { formatParameters } from '#lib/utils/formatters.ts';
 
@@ -148,6 +149,17 @@
 	{/if}
 
 	{@render body()}
+
+	{#if activeConvId && (agentMode.enabled || agentMode.server)}
+		<label class="mt-2 flex items-center gap-2">
+			<input
+				checked={chatStore.autoCompactEnabled}
+				onchange={(event) => void conversationsStore.setAutoCompact(event.currentTarget.checked)}
+				type="checkbox"
+			/>
+			Compact automatically
+		</label>
+	{/if}
 
 	<!-- apart from the numbers above: the button compacts now -->
 	{#if showCompactButton}
