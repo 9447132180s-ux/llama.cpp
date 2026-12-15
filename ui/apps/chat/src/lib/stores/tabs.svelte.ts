@@ -16,6 +16,7 @@
  * - Tab order persists to localStorage and is pruned against the loaded
  *   conversation list on init. The new-chat tab is kept across reloads.
  */
+import { agentMode } from './agent-mode.svelte.ts';
 import {
 	CONVERSATION_TABS_LOCALSTORAGE_KEY,
 	NEW_CHAT_TAB_ID,
@@ -41,6 +42,12 @@ export class TabsStore {
 
 	/** Route synced before init, applied once the persisted tabs are loaded */
 	private pendingTarget: string | null = null;
+
+	private get storageKey() {
+		return agentMode.server
+			? `${CONVERSATION_TABS_LOCALSTORAGE_KEY}:${agentMode.key}`
+			: CONVERSATION_TABS_LOCALSTORAGE_KEY;
+	}
 
 	/** Navigate to a tab (the new-chat sentinel maps to the bare `#/` route) */
 	async activate(id: string): Promise<void> {
@@ -207,7 +214,7 @@ export class TabsStore {
 
 	private load(): string[] {
 		try {
-			const raw = localStorage.getItem(CONVERSATION_TABS_LOCALSTORAGE_KEY);
+			const raw = localStorage.getItem(this.storageKey);
 			const parsed: unknown = raw ? JSON.parse(raw) : [];
 
 			return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
@@ -221,7 +228,7 @@ export class TabsStore {
 		// write would clobber them
 		if (!browser || !this.initialized) return;
 
-		localStorage.setItem(CONVERSATION_TABS_LOCALSTORAGE_KEY, JSON.stringify(this.openTabs));
+		localStorage.setItem(this.storageKey, JSON.stringify(this.openTabs));
 	}
 }
 

@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { Button } from '@ggml-org/llama-ui/ui/button';
-	import { PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen } from '@lucide/svelte';
+	import {
+		HardDrive,
+		Laptop,
+		PanelLeftClose,
+		PanelLeftOpen,
+		Search,
+		Settings,
+		SquarePen
+	} from '@lucide/svelte';
 	import {
 		ActionIcon,
 		DialogConversationArchive,
@@ -37,7 +45,9 @@
 	import { useKeyboardShortcuts } from '#lib/hooks/use-keyboard-shortcuts.svelte.ts';
 	import { useMarqueeSelection } from '#lib/hooks/use-marquee-selection.svelte.ts';
 	import { RouterService } from '#lib/services/router.service.ts';
+	import { agentMode } from '#lib/stores/agent-mode.svelte.ts';
 	import { chatStore, conversationsStore, deviceStore, uiStore } from '#lib/stores/index.ts';
+	import { serverSessions } from '#lib/stores/server-sessions.svelte.ts';
 	import type { SettingsTarget } from '#lib/types/index.ts';
 	import { buildConversationTree, hapticTap, remToPx } from '#lib/utils/index.ts';
 	import { goto } from '#lib/utils/navigation.ts';
@@ -690,6 +700,34 @@
 					/>
 				</div>
 
+				{#if agentMode.available && !isStripHidden}
+					<div
+						aria-label="Conversation storage"
+						class="flex gap-0.5 rounded-xl bg-muted p-1"
+						role="group"
+					>
+						{#each [true, false] as server (server)}
+							{@const Icon = server ? HardDrive : Laptop}
+							{@const label = server ? 'Server' : 'Browser'}
+							<button
+								aria-label={label}
+								aria-pressed={agentMode.server === server}
+								class={[
+									'flex h-7 w-9 items-center justify-center rounded-lg',
+									agentMode.server === server
+										? 'bg-background text-foreground'
+										: 'text-muted-foreground hover:text-foreground'
+								]}
+								onclick={() => void conversationsStore.selectMode(server)}
+								title={label}
+								type="button"
+							>
+								<Icon class="size-4" />
+							</button>
+						{/each}
+					</div>
+				{/if}
+
 				<!-- a phone reaches search from a round key across from the logo, in place of the
 				     Search row among the sidebar's actions -->
 				{#if isOnMobile}
@@ -724,6 +762,11 @@
 					/>
 				{/if}
 
+				{#if agentMode.server && !serverSessions.connected}
+					<p class="px-3 text-body-sm text-muted-foreground" role="status">
+						Connecting to agent...
+					</p>
+				{/if}
 				<!-- on a phone only the conversations scroll, fading out above the pinned keys -->
 				<div
 					class="flex min-h-0 flex-1 flex-col overflow-y-auto opacity-(--sidebar-fade) max-md:pb-6 max-md:mask-[linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]"
