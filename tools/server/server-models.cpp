@@ -290,6 +290,8 @@ static const char * ROUTER_RESERVED_ARGS[] = {
     "LLAMA_ARG_SSL_KEY_FILE",
     "LLAMA_ARG_SSL_CERT_FILE",
     "LLAMA_API_KEY",
+    "LLAMA_ARG_AGENT",
+    "LLAMA_ARG_AGENT_KEY",
     "LLAMA_ARG_API_KEY_FILE",
     "LLAMA_ARG_MODELS_DIR",
     "LLAMA_ARG_MODELS_MAX",
@@ -337,6 +339,9 @@ static std::vector<std::string> get_environment() {
     }
 #endif
 
+    env.erase(std::remove_if(env.begin(), env.end(), [](const std::string & entry) {
+        return string_starts_with(entry, "LLAMA_ARG_AGENT=") || string_starts_with(entry, "LLAMA_ARG_AGENT_KEY=");
+    }), env.end());
     return env;
 }
 

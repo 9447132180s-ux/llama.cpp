@@ -313,6 +313,13 @@ void server_service::write_lock(int port, int argc, char ** argv) {
     lock.sock  = sock;
     lock.build = llama_build_info();
     for (int i = 1; i < argc; i++) {
+        if (std::string(argv[i]) == "--agent-key") {
+            ++i;
+            continue;
+        }
+        if (std::string(argv[i]).compare(0, 12, "--agent-key=") == 0) {
+            continue;
+        }
         lock.args.push_back(argv[i]);
     }
     lock.write();

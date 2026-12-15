@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
+	import DialogAgentPairing from '#lib/components/app/dialogs/DialogAgentPairing.svelte';
 	import {
 		DialogConfirmation,
 		DialogConfirmToolChange,
@@ -503,6 +504,8 @@
 	/>
 
 	<DialogConfirmToolChange />
+
+	<DialogAgentPairing />
 
 	<!-- a debug tool, kept with the tests and loaded on demand, so it stays out of the production bundle -->
 	{#if import.meta.env.DEV && import.meta.env.VITE_DEBUG}
