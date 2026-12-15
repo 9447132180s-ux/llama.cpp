@@ -45,6 +45,7 @@ import {
 	ToolCallType
 } from '#lib/enums/index.ts';
 import { extensions } from '#lib/extensions/index.ts';
+import type { AgentCore } from '#lib/services/agent-core.ts';
 import { runBrowserAgent } from '#lib/services/browser-agent.ts';
 import { ChatService } from '#lib/services/index.ts';
 import { agentMode } from '#lib/stores/agent-mode.svelte.ts';
@@ -375,6 +376,9 @@ class AgenticStore {
 			messages,
 			options.model
 		);
+		const core = await agentMode.createBrowserCore();
+
+		if (!core) return { handled: false };
 
 		this.updateSession(conversationId, {
 			currentTurn: 0,
@@ -394,6 +398,7 @@ class AgenticStore {
 				agenticConfig,
 				callbacks,
 				conversationId,
+				core,
 				messages: normalizedMessages,
 				options,
 				signal,
@@ -409,6 +414,7 @@ class AgenticStore {
 
 			return { error: normalizedError, handled: true };
 		} finally {
+			core.free();
 			this.updateSession(conversationId, {
 				flowRootMessageId: null,
 				isRunning: false,
@@ -474,6 +480,7 @@ class AgenticStore {
 	 * session state the UI reads.
 	 */
 	private async executeAgenticLoop(params: {
+		core: AgentCore;
 		conversationId: string;
 		messages: ApiChatMessageData[];
 		options: AgenticFlowOptions;
@@ -513,6 +520,7 @@ class AgenticStore {
 		let lastTimings: ChatMessageTimings | undefined;
 
 		const events = runBrowserAgent(
+			params.core,
 			this.inferenceClient(options, conversationId),
 			toAgenticMessages(messages) as Message[],
 			harnessTools,
