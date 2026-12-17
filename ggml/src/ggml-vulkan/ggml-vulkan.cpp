@@ -5738,7 +5738,7 @@ vk_device ggml_vk_get_device(size_t idx) {
             device_queue_create_infos.push_back({queue_flags, compute_queue_family_index, 1, priorities});
         }
 
-        device->pipeline_executable_properties_support = pipeline_executable_properties_support;
+        device->pipeline_executable_properties_support = pipeline_executable_properties_support && pep_features.pipelineExecutableInfo;
 
         device->fp16 = device->fp16 && vk12_features.shaderFloat16;
 
