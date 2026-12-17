@@ -1,6 +1,9 @@
 name: Android ARM64 Vulkan Build
 
 on:
+  push:
+    branches:
+      - fury-vulkan-packed16-upload
   workflow_dispatch:
 
 permissions:
