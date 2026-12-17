@@ -113,7 +113,7 @@ jobs:
           DYNAMIC="$(readelf -d "$VULKAN_SO")"
           echo "=== Vulkan library DT_NEEDED entries ==="
           printf '%s\n' "$DYNAMIC" | grep NEEDED || true
-          for dep in libggml-base.so.1 libvulkan.so libc++_shared.so; do
+          for dep in libggml-base.so libvulkan.so libc++_shared.so; do
             if ! printf '%s\n' "$DYNAMIC" | grep -Fq "Shared library: [$dep]"; then
               echo "::error::Missing DT_NEEDED dependency: $dep"
               exit 1
