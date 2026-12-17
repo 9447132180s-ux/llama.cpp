@@ -1,0 +1,135 @@
+name: Android ARM64 Vulkan Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm64-vulkan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    env:
+      ANDROID_NDK_VERSION: 27.0.12077973
+      ANDROID_API: 28
+      VULKAN_HEADERS_COMMIT: 01393c3df0e5285b54ee6527466513f9e614be94
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential binutils cmake ninja-build git \
+            pkg-config python3
+
+      - name: Set up Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.0.12077973
+
+      - name: Resolve Android toolchain
+        run: |
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+          test -f "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/build/cmake/android.toolchain.cmake"
+
+      - name: Fetch pinned Vulkan-Headers
+        run: |
+          git clone https://github.com/KhronosGroup/Vulkan-Headers.git \
+            "$RUNNER_TEMP/Vulkan-Headers"
+          git -C "$RUNNER_TEMP/Vulkan-Headers" checkout "$VULKAN_HEADERS_COMMIT"
+          grep -q '#define VK_HEADER_VERSION 354' \
+            "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan_core.h"
+
+      - name: Configure Android ARM64 Vulkan
+        run: |
+          set -o pipefail
+          NDK="$ANDROID_NDK"
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          VULKAN_HEADERS="$RUNNER_TEMP/Vulkan-Headers/include"
+
+          test -f "$SYSROOT/usr/lib/aarch64-linux-android/$ANDROID_API/libvulkan.so"
+
+          cmake -S . -B build-android-vulkan \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM="android-$ANDROID_API" \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_ANDROID_STL_TYPE=c++_shared \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PWD/build-android-vulkan/bin" \
+            -DVulkan_INCLUDE_DIR="$VULKAN_HEADERS" \
+            -DVulkan_LIBRARY="$SYSROOT/usr/lib/aarch64-linux-android/$ANDROID_API/libvulkan.so" \
+            -DGGML_VULKAN=ON \
+            -DGGML_VULKAN_SHADERC_SHARED=OFF \
+            -DGGML_VULKAN_CHECK_RESULTS=OFF \
+            -DGGML_VULKAN_VALIDATE=OFF \
+            -DGGML_VULKAN_RUN_TESTS=OFF \
+            -DGGML_OPENCL=OFF \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF \
+            -DGGML_BUILD_TESTS=OFF \
+            -DGGML_BUILD_EXAMPLES=OFF \
+            -DGGML_BACKEND_DL=OFF \
+            -DBUILD_SHARED_LIBS=ON \
+            -DGGML_CCACHE=OFF \
+            2>&1 | tee configure-android-vulkan.log
+
+      - name: Build Android Vulkan backend
+        run: |
+          set -o pipefail
+          cmake --build build-android-vulkan \
+            --target ggml-vulkan -j2 \
+            2>&1 | tee build-android-vulkan.log
+
+      - name: Verify Android libraries
+        run: |
+          mkdir -p artifacts/lib artifacts/diagnostics
+
+          find build-android-vulkan -name 'libggml-*.so*' \
+            -exec cp -a -t artifacts/lib {} +
+
+          NDK_SYSROOT="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          test -f "$NDK_SYSROOT/usr/lib/aarch64-linux-android/libc++_shared.so"
+          cp "$NDK_SYSROOT/usr/lib/aarch64-linux-android/libc++_shared.so" artifacts/lib/
+
+          VULKAN_SO="$(find artifacts/lib -type f -name 'libggml-vulkan.so*' -print -quit)"
+          BASE_SO="$(find artifacts/lib -type f -name 'libggml-base.so*' -print -quit)"
+          test -n "$VULKAN_SO"
+          test -n "$BASE_SO"
+
+          file artifacts/lib/*
+          readelf -h "$VULKAN_SO" | grep -q 'Machine:.*AArch64'
+          DYNAMIC="$(readelf -d "$VULKAN_SO")"
+          for dep in libggml-base.so.1 libvulkan.so libc++_shared.so; do
+            printf '%s\n' "$DYNAMIC" | grep -Fq "Shared library: [$dep]"
+          done
+          readelf -h "$VULKAN_SO"
+          printf '%s\n' "$DYNAMIC"
+
+          cp build-android-vulkan/CMakeCache.txt artifacts/diagnostics/
+          cp configure-android-vulkan.log build-android-vulkan.log artifacts/diagnostics/
+
+          {
+            echo "NDK=$ANDROID_NDK_VERSION"
+            echo "ANDROID_API=$ANDROID_API"
+            echo "ABI=arm64-v8a"
+            echo "VULKAN_HEADERS=1.4.354"
+            echo "VULKAN_LINK=Android NDK stub"
+            echo "BUILD=Release"
+          } > artifacts/diagnostics/build-info.txt
+
+      - name: Upload Android Vulkan artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fury-android-arm64-vulkan
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14

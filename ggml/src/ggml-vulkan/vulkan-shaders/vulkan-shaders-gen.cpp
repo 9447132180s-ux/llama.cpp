@@ -594,6 +594,8 @@ void process_shaders() {
         std::map<std::string, std::string> defines;
         if (type == "q1_0") {
             defines["Q1_PACKED16_OUTPUT"] = "1";
+        } else if (type == "q4_0") {
+            defines["Q4_0_PACKED16_OUTPUT"] = "1";
         } else if (type == "q5_0") {
             defines["Q5_0_PACKED16_OUTPUT"] = "1";
         } else if (type == "q5_1") {
