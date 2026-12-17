@@ -111,8 +111,14 @@ jobs:
           file artifacts/lib/*
           readelf -h "$VULKAN_SO" | grep -q 'Machine:.*AArch64'
           DYNAMIC="$(readelf -d "$VULKAN_SO")"
+          echo "=== Vulkan library DT_NEEDED entries ==="
+          printf '%s\n' "$DYNAMIC" | grep NEEDED || true
           for dep in libggml-base.so.1 libvulkan.so libc++_shared.so; do
-            printf '%s\n' "$DYNAMIC" | grep -Fq "Shared library: [$dep]"
+            if ! printf '%s\n' "$DYNAMIC" | grep -Fq "Shared library: [$dep]"; then
+              echo "::error::Missing DT_NEEDED dependency: $dep"
+              exit 1
+            fi
+            echo "Verified DT_NEEDED: $dep"
           done
           readelf -h "$VULKAN_SO"
           printf '%s\n' "$DYNAMIC"
