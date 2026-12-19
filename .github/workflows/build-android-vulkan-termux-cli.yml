@@ -70,7 +70,7 @@ jobs:
             -DGGML_CCACHE=OFF \
             -DBUILD_SHARED_LIBS=ON \
             -DLLAMA_BUILD_TESTS=OFF \
-            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_EXAMPLES=ON \
             -DLLAMA_BUILD_TOOLS=ON \
             -DLLAMA_BUILD_SERVER=OFF \
             -DLLAMA_BUILD_APP=OFF \
