@@ -1,0 +1,133 @@
+name: Android Vulkan Termux CLI Probe
+
+on:
+  push:
+    branches:
+      - fury-vulkan-packed16-upload
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      NDK_VERSION: 27.0.12077973
+      ANDROID_API: 28
+      VULKAN_HEADERS_COMMIT: 01393c3df0e5285b54ee6527466513f9e614be94
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build git binutils
+
+      - name: Install Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.0.12077973
+
+      - name: Prepare Vulkan headers
+        run: |
+          echo "NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          git clone https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/Vulkan-Headers"
+          git -C "$RUNNER_TEMP/Vulkan-Headers" checkout "$VULKAN_HEADERS_COMMIT"
+          grep -q 'VK_HEADER_VERSION 354' "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan_core.h"
+
+      - name: Configure Android ARM64 Vulkan CLI
+        run: |
+          set -euxo pipefail
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+
+          cmake -S . -B build-android-cli -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM="android-$ANDROID_API" \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_ANDROID_STL_TYPE=c++_shared \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/build-android-cli/bin" \
+            -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PWD/build-android-cli/bin" \
+            -DVulkan_INCLUDE_DIR="$RUNNER_TEMP/Vulkan-Headers/include" \
+            -DVulkan_LIBRARY="$SYSROOT/usr/lib/aarch64-linux-android/$ANDROID_API/libvulkan.so" \
+            -DGGML_VULKAN=ON \
+            -DGGML_VULKAN_SHADERC_SHARED=OFF \
+            -DGGML_VULKAN_CHECK_RESULTS=OFF \
+            -DGGML_VULKAN_VALIDATE=OFF \
+            -DGGML_VULKAN_RUN_TESTS=OFF \
+            -DGGML_OPENCL=OFF \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF \
+            -DGGML_BUILD_TESTS=OFF \
+            -DGGML_BUILD_EXAMPLES=OFF \
+            -DGGML_BACKEND_DL=OFF \
+            -DGGML_CCACHE=OFF \
+            -DBUILD_SHARED_LIBS=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_TOOLS=ON \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_BUILD_APP=OFF \
+            -DLLAMA_BUILD_COMMON=ON \
+            -DLLAMA_OPENSSL=OFF \
+            -DLLAMA_CURL=OFF \
+            -DLLAMA_SUBPROCESS=OFF
+
+      - name: Build complete CLI
+        run: |
+          set -o pipefail
+          cmake --build build-android-cli --target llama-cli -j2 \
+            2>&1 | tee build-android-cli.log
+          test -x build-android-cli/bin/llama-cli
+
+      - name: Package Termux runtime
+        run: |
+          set -euxo pipefail
+          OUT="$PWD/artifacts/fury-termux-vulkan-cli"
+          mkdir -p "$OUT/bin" "$OUT/lib" "$OUT/diagnostics"
+
+          cp build-android-cli/bin/llama-cli "$OUT/bin/"
+          find build-android-cli -type f -name '*.so*' \
+            -exec cp -a -t "$OUT/lib/" {} +
+
+          cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$OUT/lib/"
+
+          cp build-android-cli.log "$OUT/diagnostics/"
+          cp build-android-cli/CMakeCache.txt "$OUT/diagnostics/"
+
+          {
+            echo "source_commit=$GITHUB_SHA"
+            echo "abi=arm64-v8a"
+            echo "android_api=$ANDROID_API"
+            echo "ndk=$NDK_VERSION"
+            echo "vulkan_headers=1.4.354"
+          } > "$OUT/diagnostics/build-info.txt"
+
+          readelf -h "$OUT/bin/llama-cli"
+          readelf -d "$OUT/bin/llama-cli" | grep NEEDED || true
+          test -f "$OUT/lib/libggml-vulkan.so"
+          test -f "$OUT/lib/libggml-base.so"
+
+      - name: Create Termux launcher
+        run: |
+          cat > artifacts/fury-termux-vulkan-cli/run-llama-cli.sh <<'SCRIPT'
+          #!/data/data/com.termux/files/usr/bin/bash
+          set -e
+          ROOT="$(cd "$(dirname "$0")" && pwd)"
+          export LD_LIBRARY_PATH="$ROOT/lib:/system/lib64:/system/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$ROOT/bin/llama-cli" "$@"
+          SCRIPT
+          chmod +x artifacts/fury-termux-vulkan-cli/run-llama-cli.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fury-termux-vulkan-cli-arm64
+          path: artifacts/fury-termux-vulkan-cli/
+          if-no-files-found: error
+          retention-days: 14
