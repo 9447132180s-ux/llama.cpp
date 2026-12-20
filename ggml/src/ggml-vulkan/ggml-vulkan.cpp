@@ -668,7 +668,11 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
     // Patch SPIR-V to enable supported FP16 float controls, avoiding the need
     // for separate shader variants.
     std::vector<uint32_t> spirv;
-    if (device->float_controls_rte_fp16 || device->float_controls_denorm_preserve_fp16) {
+    const bool skip_q8_x4_fp16_controls =
+        pipeline->name == "quantize_q8_1_x4";
+
+    if (!skip_q8_x4_fp16_controls &&
+        (device->float_controls_rte_fp16 || device->float_controls_denorm_preserve_fp16)) {
         const uint32_t* spv_words = reinterpret_cast<const uint32_t *>(spv_data);
         size_t word_count = spv_size / sizeof(uint32_t);
         spirv.assign(spv_words, spv_words + word_count);
