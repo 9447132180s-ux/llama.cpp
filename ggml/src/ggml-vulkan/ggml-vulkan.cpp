@@ -871,6 +871,17 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
     }
 
     try {
+        if (pipeline->name == "quantize_q8_1_x4") {
+            std::cerr << "FURY_Q8_SPIRV"
+                << " rte_fp16=" << device->float_controls_rte_fp16
+                << " denorm_fp16=" << device->float_controls_denorm_preserve_fp16
+                << " transformed=" << !spirv.empty()
+                << " original_words=" << spv_size / sizeof(uint32_t)
+                << " final_words=" << (spirv.empty() ? spv_size / sizeof(uint32_t) : spirv.size())
+                << " max_invocations=" << device->properties.limits.maxComputeWorkGroupInvocations
+                << " max_size_x=" << device->properties.limits.maxComputeWorkGroupSize[0]
+                << std::endl;
+        }
         pipeline->pipeline = device->device.createComputePipeline(VK_NULL_HANDLE, compute_pipeline_create_info).value;
     } catch (const vk::SystemError& e) {
         std::cerr << "ggml_vulkan: compute pipeline creation failed for " << pipeline->name << ": " << e.what() << std::endl;
