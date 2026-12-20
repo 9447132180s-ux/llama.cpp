@@ -885,6 +885,11 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
 #endif
 
     if (pipeline->name == "quantize_q8_1_x4") {
+#if defined(VK_EXT_shader_64bit_indexing)
+        std::cerr << "FURY_Q8_INDEXING enabled="
+                  << static_cast<uint32_t>(pipeline->is_64b_indexing)
+                  << std::endl;
+#endif
         std::cerr << "FURY_Q8_CREATE"
                   << " stage_flags=" << static_cast<uint32_t>(pipeline_shader_stage_create_flags)
                   << " capture_statistics=" << static_cast<uint32_t>(capture_statistics)
