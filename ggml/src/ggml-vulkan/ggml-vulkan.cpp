@@ -1,6 +1,7 @@
 #include "ggml-vulkan-common.h"
 
 #include <numeric>
+#include <cstdio>
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP
@@ -769,6 +770,31 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
         }
     }
 #endif
+
+    if (pipeline->name == "quantize_q8_1_x4") {
+        const char * dump_path = "/data/data/com.termux/files/home/q8_runtime.spv";
+        FILE * dump = std::fopen(dump_path, "wb");
+        if (dump != nullptr) {
+            const size_t expected = shader_module_create_info.codeSize / sizeof(uint32_t);
+            const size_t written = std::fwrite(
+                shader_module_create_info.pCode,
+                sizeof(uint32_t),
+                expected,
+                dump
+            );
+            const int close_result = std::fclose(dump);
+            std::cerr << "FURY_Q8_SPIRV_DUMP"
+                      << " path=" << dump_path
+                      << " bytes=" << shader_module_create_info.codeSize
+                      << " words_written=" << written
+                      << " expected_words=" << expected
+                      << " close_result=" << close_result
+                      << std::endl;
+        } else {
+            std::cerr << "FURY_Q8_SPIRV_DUMP_FAILED"
+                      << " path=" << dump_path << std::endl;
+        }
+    }
 
     try {
         pipeline->shader_module = device->device.createShaderModule(shader_module_create_info);
