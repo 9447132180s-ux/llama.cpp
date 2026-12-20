@@ -850,6 +850,22 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
     }
 #endif
 
+    if (pipeline->name == "quantize_q8_1_x4") {
+        std::cerr << "FURY_Q8_CREATE"
+                  << " stage_flags=" << static_cast<uint32_t>(pipeline_shader_stage_create_flags)
+                  << " capture_statistics=" << static_cast<uint32_t>(device->pipeline_executable_properties_support)
+                  << " robustness_pnext=" << static_cast<uint32_t>(device->pipeline_robustness && disable_robustness)
+                  << " disable_robustness=" << static_cast<uint32_t>(disable_robustness)
+                  << " require_full_subgroups=" << static_cast<uint32_t>(require_full_subgroups)
+                  << " subgroup_size_control_pnext=" << static_cast<uint32_t>(device->subgroup_size_control && required_subgroup_size > 0)
+                  << " required_subgroup_size=" << required_subgroup_size
+                  << " specialization=";
+        for (uint32_t value : specialization_constants) {
+            std::cerr << value << ",";
+        }
+        std::cerr << std::endl;
+    }
+
     try {
         pipeline->pipeline = device->device.createComputePipeline(VK_NULL_HANDLE, compute_pipeline_create_info).value;
     } catch (const vk::SystemError& e) {
@@ -4113,6 +4129,19 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
         }
     }
     ggml_vk_create_pipeline(device, device->pipeline_fa_kv_rows_copy, "fa_kv_rows_copy", fa_kv_rows_copy_len, fa_kv_rows_copy_data, "main", 3, 5 * sizeof(uint32_t), {256 * 8, 1, 1}, {}, 1);
+
+    std::cerr << "FURY_Q8_SELECT"
+              << " device=" << device->name
+              << " subgroup_size=" << device->subgroup_size
+              << " clustered=" << static_cast<uint32_t>(device->subgroup_clustered)
+              << " full_subgroups=" << static_cast<uint32_t>(device->subgroup_require_full_support)
+              << " size_control=" << static_cast<uint32_t>(device->subgroup_size_control)
+              << " robustness=" << static_cast<uint32_t>(device->pipeline_robustness)
+              << " pep=" << static_cast<uint32_t>(device->pipeline_executable_properties_support)
+              << " selected="
+              << ((device->subgroup_clustered && device->subgroup_require_full_support)
+                  ? "subgroup" : "standard")
+              << std::endl;
 
     if (device->subgroup_clustered && device->subgroup_require_full_support) {
         ggml_vk_create_pipeline(device, device->pipeline_quantize_q8_1_x4, "quantize_q8_1_x4", quantize_q8_1_x4_subgroup_len, quantize_q8_1_x4_subgroup_data, "main", 2, sizeof(vk_quantize_q8_1_push_constants), {32 * device->subgroup_size / 8, 1, 1}, { device->subgroup_size }, 1, true, true);
