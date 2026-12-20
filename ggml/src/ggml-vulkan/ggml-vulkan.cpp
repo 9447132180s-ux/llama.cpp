@@ -5797,6 +5797,11 @@ vk_device ggml_vk_get_device(size_t idx) {
         }
 
         vkGetPhysicalDeviceFeatures2(device->physical_device, &device_features2);
+        std::cerr << "FURY_Q8_FEATURES"
+                  << " shaderInt8=" << vk12_features.shaderInt8
+                  << " storageBuffer16BitAccess=" << vk11_features.storageBuffer16BitAccess
+                  << " shaderFloat16=" << vk12_features.shaderFloat16
+                  << std::endl;
 
         device->device_fault = device->device_fault && fault_features.deviceFault;
 
