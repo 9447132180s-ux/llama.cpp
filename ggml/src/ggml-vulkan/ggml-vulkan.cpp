@@ -822,8 +822,12 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
         pipeline_shader_create_info.setPNext(&pipeline_shader_stage_required_subgroup_size_create_info);
     }
 
+    const bool capture_statistics =
+        device->pipeline_executable_properties_support &&
+        pipeline->name != "quantize_q8_1_x4";
+
     vk::ComputePipelineCreateInfo compute_pipeline_create_info(
-        device->pipeline_executable_properties_support ?
+        capture_statistics ?
             vk::PipelineCreateFlagBits::eCaptureStatisticsKHR :
             vk::PipelineCreateFlags{},
         pipeline_shader_create_info,
@@ -842,7 +846,7 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
     if (pipeline->is_64b_indexing)
     {
         pipelineFlags2CreateInfo.flags = vk::PipelineCreateFlagBits2::e64BitIndexingEXT;
-        if (device->pipeline_executable_properties_support) {
+        if (capture_statistics) {
             pipelineFlags2CreateInfo.flags |= vk::PipelineCreateFlagBits2::eCaptureStatisticsKHR;
         }
         pipelineFlags2CreateInfo.setPNext(compute_pipeline_create_info.pNext);
@@ -853,7 +857,7 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
     if (pipeline->name == "quantize_q8_1_x4") {
         std::cerr << "FURY_Q8_CREATE"
                   << " stage_flags=" << static_cast<uint32_t>(pipeline_shader_stage_create_flags)
-                  << " capture_statistics=" << static_cast<uint32_t>(device->pipeline_executable_properties_support)
+                  << " capture_statistics=" << static_cast<uint32_t>(capture_statistics)
                   << " robustness_pnext=" << static_cast<uint32_t>(device->pipeline_robustness && disable_robustness)
                   << " disable_robustness=" << static_cast<uint32_t>(disable_robustness)
                   << " require_full_subgroups=" << static_cast<uint32_t>(require_full_subgroups)
@@ -881,7 +885,7 @@ static void ggml_vk_create_pipeline_func(vk_device& device, vk_pipeline& pipelin
         vk_instance.pfn_vkSetDebugUtilsObjectNameEXT(device->device, &static_cast<VkDebugUtilsObjectNameInfoEXT &>(duoni));
     }
 
-    if (device->pipeline_executable_properties_support) {
+    if (capture_statistics) {
         vk::PipelineExecutableInfoKHR executableInfo;
         executableInfo.pipeline = pipeline->pipeline;
 
