@@ -23,7 +23,6 @@ on:
       - 'scripts/snapdragon/**'
       - 'CMakePresets.json'
 
-cache-mode: none
 permissions:
   contents: read
 
