@@ -1,0 +1,184 @@
+name: Android ARM64 Vulkan Dynamic CLI Probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fury-v7d-pr30821-integration
+    paths:
+      - '.github/workflows/build-android-vulkan-dynamic-cli.yml'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'src/**'
+      - 'ggml/**'
+      - 'common/**'
+      - 'tools/**'
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm64-dynamic-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ANDROID_NDK_VERSION: 27.0.12077973
+      ANDROID_API: 28
+      VULKAN_HEADERS_COMMIT: 01393c3df0e5285b54ee6527466513f9e614be94
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils cmake ninja-build git pkg-config python3
+
+      - name: Set up Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.0.12077973
+
+      - name: Resolve Android toolchain
+        run: |
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+          test -f "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/build/cmake/android.toolchain.cmake"
+
+      - name: Fetch pinned Vulkan-Headers
+        run: |
+          git clone https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/Vulkan-Headers"
+          git -C "$RUNNER_TEMP/Vulkan-Headers" checkout "$VULKAN_HEADERS_COMMIT"
+          grep -q '#define VK_HEADER_VERSION 354' "$RUNNER_TEMP/Vulkan-Headers/include/vulkan/vulkan_core.h"
+
+      - name: Configure Android dynamic CLI
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_NDK"
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          test -f "$SYSROOT/usr/lib/aarch64-linux-android/$ANDROID_API/libvulkan.so"
+
+          cmake -S . -B build-android-dynamic-cli -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM="android-$ANDROID_API" \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_ANDROID_STL_TYPE=c++_shared \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DVulkan_INCLUDE_DIR="$RUNNER_TEMP/Vulkan-Headers/include" \
+            -DVulkan_LIBRARY="$SYSROOT/usr/lib/aarch64-linux-android/$ANDROID_API/libvulkan.so" \
+            -DGGML_VULKAN=ON \
+            -DGGML_VULKAN_SHADERC_SHARED=OFF \
+            -DGGML_VULKAN_CHECK_RESULTS=OFF \
+            -DGGML_VULKAN_VALIDATE=OFF \
+            -DGGML_VULKAN_RUN_TESTS=OFF \
+            -DGGML_OPENCL=OFF \
+            -DGGML_CPU=ON \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF \
+            -DGGML_BACKEND_DL=ON \
+            -DBUILD_SHARED_LIBS=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_TOOLS=ON \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DGGML_BUILD_TESTS=OFF \
+            -DGGML_BUILD_EXAMPLES=OFF \
+            -DGGML_CCACHE=OFF \
+            2>&1 | tee configure-android-dynamic-cli.log
+
+      - name: Build CLI and dynamic backends
+        run: |
+          set -euo pipefail
+          cmake --build build-android-dynamic-cli \
+            --target llama-cli ggml-cpu ggml-vulkan -j2 \
+            2>&1 | tee build-android-dynamic-cli.log
+
+      - name: Package and verify Android CLI
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bin artifacts/diagnostics
+
+          CLI="$(find build-android-dynamic-cli -type f -name llama-cli -perm -111 -print -quit)"
+          test -n "$CLI"
+          cp "$CLI" artifacts/bin/llama-cli
+
+          find build-android-dynamic-cli \( -type f -o -type l \) \
+            -name 'lib*.so*' -exec cp -a -t artifacts/bin {} +
+
+          NDK_SYSROOT="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          cp "$NDK_SYSROOT/usr/lib/aarch64-linux-android/libc++_shared.so" artifacts/bin/
+
+          for lib in libllama.so libggml.so libggml-base.so libc++_shared.so; do
+            test -f "artifacts/bin/$lib" || {
+              echo "::error::Missing required library: $lib"
+              exit 1
+            }
+          done
+
+          shopt -s nullglob
+          cpu_plugins=(artifacts/bin/libggml-cpu.so artifacts/bin/libggml-cpu-*.so)
+          vulkan_plugins=(artifacts/bin/libggml-vulkan.so artifacts/bin/libggml-vulkan-*.so)
+
+          ((${#cpu_plugins[@]} > 0)) || { echo "::error::CPU backend plugin missing"; exit 1; }
+          ((${#vulkan_plugins[@]} > 0)) || { echo "::error::Vulkan backend plugin missing"; exit 1; }
+
+          echo "=== Packaged CLI and libraries ==="
+          ls -lh artifacts/bin/
+
+          echo "=== ELF architecture checks ==="
+          for lib in artifacts/bin/*; do
+            if file "$lib" | grep -q ELF; then
+              readelf -h "$lib" | grep -q 'Machine:.*AArch64' || {
+                echo "::error::Non-AArch64 ELF: $lib"
+                exit 1
+              }
+            fi
+          done
+
+          echo "=== Dynamic backend registration symbols ==="
+          for lib in "${cpu_plugins[@]}" "${vulkan_plugins[@]}"; do
+            readelf -Ws "$lib" | awk \
+              '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" && $8 == "ggml_backend_init" { found=1 } END { exit !found }' || {
+                echo "::error::Missing ggml_backend_init in $lib"
+                exit 1
+              }
+          done
+
+          echo "=== CLI shared-library dependencies ==="
+          readelf -d artifacts/bin/llama-cli | grep NEEDED
+
+          cat > artifacts/llama-cli.sh <<'LAUNCHER'
+          #!/system/bin/sh
+          ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+          export LD_LIBRARY_PATH="$ROOT/bin:/system/lib64:/system/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$ROOT/bin/llama-cli" "$@"
+          LAUNCHER
+          chmod +x artifacts/llama-cli.sh
+
+          cp build-android-dynamic-cli/CMakeCache.txt artifacts/diagnostics/
+          cp configure-android-dynamic-cli.log artifacts/diagnostics/
+          cp build-android-dynamic-cli.log artifacts/diagnostics/
+
+          {
+            echo "ABI=arm64-v8a"
+            echo "ANDROID_API=$ANDROID_API"
+            echo "NDK=$ANDROID_NDK_VERSION"
+            echo "VULKAN_HEADERS=1.4.354"
+            echo "GGML_BACKEND_DL=ON"
+            echo "GGML_CPU=ON"
+            echo "GGML_VULKAN=ON"
+            echo "GGML_OPENCL=OFF"
+            echo "CLI=llama-cli"
+            echo "PLUGIN_SEARCH=executable-directory"
+          } > artifacts/diagnostics/build-info.txt
+
+      - name: Upload Android dynamic CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fury-android-arm64-vulkan-dynamic-cli
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
