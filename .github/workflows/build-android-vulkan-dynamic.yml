@@ -90,8 +90,8 @@ jobs:
           done
           echo "=== Dynamic backend registration symbols ==="
           for lib in "${cpu_plugins[@]}" "${vulkan_plugins[@]}"; do
-            readelf -Ws "$lib" | grep -q 'ggml_backend_score' || {
-              echo "::error::Missing backend registration symbol in $lib"
+            readelf -Ws "$lib" | awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" && $8 == "ggml_backend_init" { found=1 } END { exit !found }' || {
+              echo "::error::Missing required ggml_backend_init entry point in $lib"
               exit 1
             }
           done
